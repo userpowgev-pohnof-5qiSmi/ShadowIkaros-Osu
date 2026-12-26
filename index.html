@@ -85,6 +85,9 @@
 // ===== Hier kannst du die Namen ändern (Reihenfolge und Anzahl so lassen) =====
 const USERS = ["user-1-nagi", "user-2-ikaros", "user-3-?", "user-4-?"];
 
+// Bei jeder Änderung an dieser Datei um 1 erhöhen, dann laden offene Seiten von selbst neu.
+const VERSION = 3;
+
 // Verschlüsselte Zugangsdaten. Die Passwörter selbst stehen nicht in dieser Datei.
 const VAULT = {
   "iterations": 600000,
@@ -267,6 +270,19 @@ $("sendForm").addEventListener("submit", async e => {
   for (const ws of sockets.values()) ws.close();
   $("status").textContent = "Nicht gesendet. Bitte gleich noch einmal versuchen.";
 });
+
+// ----- Automatisch auf die neueste Version wechseln -----
+async function checkUpdate() {
+  try {
+    const r = await fetch(`${location.pathname}?t=${Date.now()}`, { cache: "no-store" });
+    const online = Number((await r.text()).match(/const VERSION = (\d+)/)?.[1]);
+    const tried = Number(new URLSearchParams(location.search).get("v"));
+    if (r.ok && online > VERSION && online !== tried && !$("text").value && !waiting.size)
+      location.replace(`${location.pathname}?v=${online}`);
+  } catch { /* offline: später noch einmal */ }
+}
+checkUpdate();
+setInterval(checkUpdate, 60000);
 
 const saved = JSON.parse(sessionStorage.getItem("chat") || "null");
 if (saved) startChat(saved.u, fromB64(saved.room));
