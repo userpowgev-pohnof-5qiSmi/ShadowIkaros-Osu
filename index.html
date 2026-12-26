@@ -1,0 +1,275 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<title>Chat</title>
+<style>
+  :root { color-scheme: light dark;
+    --bg: light-dark(#eef1f0, #141a19); --card: light-dark(#fff, #1e2625);
+    --text: light-dark(#17211f, #e7eeec); --muted: light-dark(#5b6966, #97a6a2);
+    --line: light-dark(#d5dcda, #33403d); --accent: light-dark(#0b6b57, #5fd0b4);
+    --on-accent: light-dark(#fff, #0c1f1a); --mine: light-dark(#d3ece4, #1d4a3f);
+    --error: light-dark(#b3261e, #ff9a92); }
+  * { box-sizing: border-box; }
+  [hidden] { display: none !important; }
+  body { margin: 0; height: 100dvh; background: var(--bg); color: var(--text);
+    font: 16px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .center { height: 100%; display: grid; place-items: center; padding: 16px; }
+  .card { width: 100%; max-width: 340px; background: var(--card); padding: 28px;
+    border: 1px solid var(--line); border-radius: 14px; display: grid; gap: 14px; }
+  h1 { font-size: 1.35rem; margin: 0; }
+  label { display: grid; gap: 5px; font-size: .9rem; color: var(--muted); }
+  input, select, button { font: inherit; color: inherit; border-radius: 9px; min-height: 44px; padding: 8px 12px; }
+  input, select { width: 100%; background: var(--bg); border: 1px solid var(--line); color: var(--text); }
+  button { border: 0; background: var(--accent); color: var(--on-accent); font-weight: 600; cursor: pointer; }
+  button:disabled { opacity: .5; cursor: default; }
+  button.plain { background: none; color: var(--accent); }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
+  .error { color: var(--error); margin: 0; font-size: .9rem; min-height: 1.3em; }
+  #chat { height: 100%; max-width: 760px; margin: auto; display: flex; flex-direction: column;
+    background: var(--card); border-inline: 1px solid var(--line); }
+  header { display: flex; align-items: center; justify-content: space-between; gap: 12px;
+    padding: 8px 8px 8px 16px; border-bottom: 1px solid var(--line); }
+  #me { font-weight: 600; overflow-wrap: anywhere; }
+  #status { font-size: .8rem; color: var(--muted); }
+  #messages { flex: 1; overflow-y: auto; padding: 16px; display: flex; flex-direction: column; gap: 10px; }
+  .msg { max-width: 78%; align-self: flex-start; background: var(--bg); padding: 8px 12px; border-radius: 12px; }
+  .msg.mine { align-self: flex-end; background: var(--mine); }
+  .meta { font-size: .76rem; color: var(--muted); }
+  .text { white-space: pre-wrap; overflow-wrap: anywhere; }
+  .empty { margin: auto; color: var(--muted); text-align: center; }
+  #sendForm { display: flex; gap: 8px; padding: 12px; border-top: 1px solid var(--line); }
+  #sendForm input { flex: 1; min-width: 0; }
+</style>
+</head>
+<body>
+
+<div id="gate" class="center">
+  <form class="card" id="gateForm">
+    <h1>Geschützte Seite</h1>
+    <label>Seiten-Passwort
+      <input id="gatePw" type="password" autocomplete="off" required autofocus></label>
+    <p class="error" id="gateError" role="alert"></p>
+    <button>Weiter</button>
+  </form>
+</div>
+
+<div id="login" class="center" hidden>
+  <form class="card" id="loginForm">
+    <h1>Einloggen</h1>
+    <label>User <select id="user"></select></label>
+    <label>Passwort
+      <input id="userPw" type="password" autocomplete="off" required></label>
+    <p class="error" id="loginError" role="alert"></p>
+    <button>Einloggen</button>
+  </form>
+</div>
+
+<main id="chat" hidden>
+  <header>
+    <div><div id="me"></div><div id="status" role="status">Verbinde …</div></div>
+    <button class="plain" id="logout" type="button">Ausloggen</button>
+  </header>
+  <div id="messages" aria-live="polite"></div>
+  <form id="sendForm">
+    <input id="text" maxlength="1000" placeholder="Nachricht schreiben" aria-label="Nachricht" autocomplete="off">
+    <button id="send" disabled>Senden</button>
+  </form>
+</main>
+
+<script src="https://cdn.jsdelivr.net/npm/nostr-tools@2.10.4/lib/nostr.bundle.js"
+  integrity="sha384-7QhkjSj3gv2n85FuieRm3v1PhqM4Ux9EELcYHVSkMiCw+Y6DMhCNnHpkPHRjYmcN" crossorigin="anonymous"></script>
+<script>
+// ===== Hier kannst du die Namen ändern (Reihenfolge und Anzahl so lassen) =====
+const USERS = ["user-1-nagi", "user-2-ikaros", "user-3-?", "user-4-?"];
+
+// Verschlüsselte Zugangsdaten. Die Passwörter selbst stehen nicht in dieser Datei.
+const VAULT = {
+  "iterations": 600000,
+  "salt": "jik14Gkp+si/nPmSdquf6w==",
+  "gate": "2hmvnsSYk8DvxRc0xhbo3d2Vr9M8mTaymOhauuFZ",
+  "users": [
+    "bcy5mjgYhw1m2itGlfwxm+15c1R7wnmXd/81OQmBWZXIQm/F0qBIzRZzs/ajahzXUzNbwhZyq9KRKRx3",
+    "w4pkS+vCxofXCG4I3UllaPYvpD4B9ioWkQtmjt4uJ4M5GA7Vnzlcx7F7z4QTaby9SZt43g3DNs/6SVM5",
+    "JIJWzjngvLK5T8pFq8kjEpAXhugev8nCQGd+OzzdbXyB2xT+vWDBke7fg6bM+a5pU5G8mOO7le6XQpPR",
+    "1UnRsYkAkeMuf0AHoXUy2Ey3v8cddmQYYCKVVGMtF3bu5Ozaq2C31ruI01IQhf3gWnbqLcKg0QwbyMxs"
+  ]
+};
+
+// Nachrichten liegen verschlüsselt auf allen drei Diensten. Einer davon reicht zum Chatten.
+const RELAYS = ["wss://nos.lol", "wss://relay.primal.net", "wss://nostr.mom"];
+const KIND = 30078;  // Nostr-Typ für App-Daten
+const SHOW = 50;     // so viele Nachrichten werden angezeigt
+const SLOTS = 50;    // so viele Nachrichten bleiben pro User gespeichert
+
+const $ = id => document.getElementById(id);
+const enc = new TextEncoder(), dec = new TextDecoder();
+const toB64 = b => btoa(String.fromCharCode(...new Uint8Array(b)));
+const fromB64 = s => Uint8Array.from(atob(s), c => c.charCodeAt(0));
+
+async function passwordKey(password) {
+  const base = await crypto.subtle.importKey("raw", enc.encode(password), "PBKDF2", false, ["deriveKey"]);
+  return crypto.subtle.deriveKey(
+    { name: "PBKDF2", hash: "SHA-256", salt: fromB64(VAULT.salt), iterations: VAULT.iterations },
+    base, { name: "AES-GCM", length: 256 }, false, ["decrypt"]);
+}
+async function open(key, b64) {
+  const raw = fromB64(b64);
+  return crypto.subtle.decrypt({ name: "AES-GCM", iv: raw.slice(0, 12) }, key, raw.slice(12));
+}
+async function seal(key, bytes) {
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: "AES-GCM", iv }, key, bytes));
+  const out = new Uint8Array(12 + ct.length);
+  out.set(iv); out.set(ct, 12);
+  return toB64(out);
+}
+
+// ----- Anmeldung -----
+let sitePw = "";
+USERS.forEach((name, i) => $("user").add(new Option(name, i)));
+
+function handleForm(form, errorEl, wrongText, action) {
+  form.addEventListener("submit", async e => {
+    e.preventDefault();
+    const btn = form.querySelector("button");
+    btn.disabled = true; errorEl.textContent = "";
+    try { await action(); }
+    catch (err) {
+      errorEl.textContent = !window.crypto?.subtle ? "Bitte die Seite über https öffnen."
+        : err.name === "OperationError" ? wrongText : "Etwas ist schiefgelaufen. Bitte neu laden.";
+    }
+    btn.disabled = false;
+  });
+}
+handleForm($("gateForm"), $("gateError"), "Falsches Seiten-Passwort.", async () => {
+  const pw = $("gatePw").value.trim();
+  await open(await passwordKey("site:" + pw), VAULT.gate);
+  sitePw = pw;
+  $("gate").hidden = true; $("login").hidden = false; $("userPw").focus();
+});
+handleForm($("loginForm"), $("loginError"), "Falsches Passwort für diesen User.", async () => {
+  const u = Number($("user").value);
+  const key = await passwordKey(`user${u}:${sitePw}:${$("userPw").value.trim()}`);
+  const room = new Uint8Array(await open(key, VAULT.users[u]));
+  // Gilt nur für diesen Tab, damit Neuladen nicht ausloggt.
+  sessionStorage.setItem("chat", JSON.stringify({ u, room: toB64(room) }));
+  await startChat(u, room);
+});
+$("logout").onclick = () => { sessionStorage.removeItem("chat"); location.reload(); };
+
+// ----- Chat -----
+const messages = new Map(); // Speicherplatz -> Nachricht
+const sockets = new Map();  // Dienst -> offene Verbindung
+const loaded = new Set();   // Dienste, deren Verlauf komplett da ist
+const waiting = new Map();  // gesendete Nachricht -> Bestätigung
+let me, roomKey, signKey, pubKey, lastN = 0, ready = false, renderTimer, graceTimer;
+
+async function startChat(u, room) {
+  me = u;
+  roomKey = await crypto.subtle.importKey("raw", room, "AES-GCM", false, ["encrypt", "decrypt"]);
+  signKey = new Uint8Array(await crypto.subtle.digest("SHA-256", new Uint8Array([...room, ...enc.encode("sign")])));
+  $("gate").hidden = $("login").hidden = true; $("chat").hidden = false;
+  $("me").textContent = USERS[me];
+  setStatus("Lade Nachrichten …"); render();
+  if (!window.NostrTools) return setStatus("Chat konnte nicht geladen werden. Bitte neu laden.");
+  pubKey = NostrTools.getPublicKey(signKey);
+  RELAYS.forEach(connect);
+}
+
+function connect(url) {
+  const ws = new WebSocket(url);
+  sockets.set(url, ws);
+  const timeout = setTimeout(() => ws.close(), 10000);
+  ws.onopen = () => { clearTimeout(timeout); askHistory(ws); };
+  ws.onmessage = async e => {
+    let m; try { m = JSON.parse(e.data); } catch { return; }
+    if (m[0] === "EVENT") receive(m[2]);
+    if (m[0] === "OK" && m[2]) waiting.get(m[1])?.();
+    if (m[0] === "EOSE") { loaded.add(url); updateReady(); }
+    if (m[0] === "CLOSED") ws.close();
+  };
+  ws.onclose = () => {
+    clearTimeout(timeout);
+    if (sockets.get(url) !== ws) return;
+    sockets.delete(url); loaded.delete(url); updateReady();
+    setTimeout(() => connect(url), 3000);
+  };
+}
+function askHistory(ws) {
+  ws.send(JSON.stringify(["REQ", "chat", { kinds: [KIND], authors: [pubKey], limit: USERS.length * SLOTS }]));
+}
+// Senden erst erlauben, wenn der Verlauf da ist, damit nichts überschrieben wird.
+function updateReady() {
+  if (!loaded.size) {
+    clearTimeout(graceTimer); graceTimer = null; ready = false;
+    return setStatus("Verbinde …");
+  }
+  if (ready) return;
+  const go = () => { graceTimer = null; if (loaded.size) { ready = true; setStatus("Verbunden"); render(); } };
+  if (loaded.size === RELAYS.length) { clearTimeout(graceTimer); setTimeout(go, 100); }
+  else graceTimer ??= setTimeout(go, 2000);
+}
+// Nach Standby oder Tab-Wechsel verpasste Nachrichten nachladen.
+document.addEventListener("visibilitychange", () => {
+  if (!document.hidden) for (const ws of sockets.values()) if (ws.readyState === 1) askHistory(ws);
+});
+function setStatus(t) { $("status").textContent = t; $("send").disabled = !ready; }
+
+async function receive(ev) {
+  try {
+    const slot = ev.tags.find(t => t[0] === "d")[1];
+    addMessage(slot, JSON.parse(dec.decode(await open(roomKey, ev.content))));
+  } catch { /* fremde oder kaputte Daten ignorieren */ }
+}
+function addMessage(slot, m) {
+  if (!USERS[m.u] || slot !== `${m.u}/${m.n % SLOTS}` || messages.get(slot)?.n >= m.n) return;
+  messages.set(slot, m);
+  if (m.u === me) lastN = Math.max(lastN, m.n);
+  clearTimeout(renderTimer); renderTimer = setTimeout(render, 30);
+}
+
+function el(cls, text) { const d = document.createElement("div"); d.className = cls; d.textContent = text; return d; }
+function render() {
+  const box = $("messages");
+  const atEnd = box.scrollHeight - box.scrollTop - box.clientHeight < 80;
+  const list = [...messages.values()].sort((a, b) => a.t - b.t).slice(-SHOW);
+  box.replaceChildren(...(list.length ? list.map(m => {
+    const d = el("msg" + (m.u === me ? " mine" : ""), "");
+    const time = new Date(m.t).toLocaleString("de-DE", { day: "2-digit", month: "2-digit", hour: "2-digit", minute: "2-digit" });
+    d.append(el("meta", `${USERS[m.u]} · ${time}`), el("text", m.x));
+    return d;
+  }) : [el("empty", ready ? "Noch keine Nachrichten. Schreib die erste." : "Lade Nachrichten …")]));
+  if (atEnd || list.at(-1)?.u === me) box.scrollTop = box.scrollHeight;
+}
+
+$("sendForm").addEventListener("submit", async e => {
+  e.preventDefault();
+  const x = $("text").value.trim();
+  if (!x || !ready) return;
+  $("text").value = "";
+  const m = { u: me, n: ++lastN, t: Date.now(), x };
+  const slot = `${me}/${m.n % SLOTS}`;
+  const content = await seal(roomKey, enc.encode(JSON.stringify(m)));
+  const ev = NostrTools.finalizeEvent(
+    { kind: KIND, created_at: Math.floor(m.t / 1000), tags: [["d", slot]], content }, signKey);
+  const sent = await new Promise(done => {
+    waiting.set(ev.id, () => done(true));
+    setTimeout(() => done(false), 8000);
+    for (const ws of sockets.values()) if (ws.readyState === 1) ws.send(JSON.stringify(["EVENT", ev]));
+  });
+  waiting.delete(ev.id);
+  if (sent) return addMessage(slot, m);
+  if (messages.get(slot)?.n === m.n) return;
+  $("text").value ||= x;
+  for (const ws of sockets.values()) ws.close();
+  $("status").textContent = "Nicht gesendet. Bitte gleich noch einmal versuchen.";
+});
+
+const saved = JSON.parse(sessionStorage.getItem("chat") || "null");
+if (saved) startChat(saved.u, fromB64(saved.room));
+</script>
+</body>
+</html>
